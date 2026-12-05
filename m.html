@@ -63,7 +63,7 @@
 <section class="page cols" id="p-graph">
   <div class="card"><div class="lbl">FFTスペクトルと耳の感度</div><canvas id="cvFft" height="170"></canvas><p class="hint">黒い線は耳の感度（40 phon）。低い音と高すぎる音は、同じ音圧でも小さく聞こえます。</p></div>
   <div class="card"><div class="lbl">等ラウドネス曲線（ISO 226）</div><canvas id="cvContour" height="230"></canvas><p class="hint">縦=音圧[dB SPL]。同じ線の上の音は、同じ大きさ(phon)に聞こえます。丸が今の音です。</p></div>
-  <div class="card"><div class="lbl">色の対応マップ（周波数 × phon → 色）</div><canvas id="cvMap" height="230"></canvas><p class="hint">横=周波数(→色相)、縦=大きさ[phon](→明度)。白い線と丸は、補正ありの色の軌跡です。</p></div>
+  <div class="card"><div class="lbl">色の対応マップ（周波数 × phon → 色）</div><select id="trailSel" aria-label="軌跡の表示"><option value="5">軌跡: 直近5秒</option><option value="10" selected>軌跡: 直近10秒（既定）</option><option value="30">軌跡: 直近30秒</option><option value="all">軌跡: 全履歴</option><option value="none">軌跡なし（今の音だけ）</option></select><canvas id="cvMap" height="230"></canvas><p class="hint">横=周波数(→色相)、縦=大きさ[phon](→明度)。白い線と丸は、補正ありの色の軌跡です。</p></div>
   <div class="card" id="hsb">
     <div class="lbl">色の3つの要素（HSB）</div>
     <div class="hsbrow"><div class="hl"><b>H 色相</b><span id="hsbH"></span></div><div class="strip" id="stH"><i></i></div><div class="stripl"><span id="stHL"></span><span id="stHR"></span></div></div>

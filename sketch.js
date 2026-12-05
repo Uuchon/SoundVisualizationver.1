@@ -389,6 +389,7 @@ function setup() {
   initFileDenoiseUI();
   initReportUI();
   initClassUI();
+  initGraphUI();
   initSettingsUI();
   initPageUI();
   if (typeof ResizeObserver === 'function') { new ResizeObserver(() => { requestAnimationFrame(fitCanvas); }).observe(document.getElementById('stage')); }
@@ -758,7 +759,7 @@ function getHeatmap(w, h) {
   return heatCache;
 }
 
-function drawColorMap(x, y, w, h) {
+function drawColorMap(x, y, w, h, trailOverride) {
   image(getHeatmap(Math.floor(w), Math.floor(h)), x, y);
 
   noFill();
@@ -783,7 +784,7 @@ function drawColorMap(x, y, w, h) {
   textSize(12);
   text(w < 480 ? '色の対応マップ（横:周波数 縦:phon）' : '色の対応マップ  横: 周波数(→色相)  縦: 大きさ[phon](→明度)', x, y - 6);
 
-  drawColorMapTrail(x, y, w, h);
+  drawColorMapTrail(x, y, w, h, trailOverride);
 
   if (liveActive()) {
     const px = xOfFreq(spectralCentroid, x, w);
@@ -1556,11 +1557,23 @@ function buildSpectrumCsv() {
 }
 
 // ---- パレット上の点の軌跡（グラフ画面・レポート画面の色マップに重ねる） ----
-function drawColorMapTrail(x, y, w, h) {
+// ---- 軌跡の表示モード（色の対応マップ）: 点が多すぎて見えにくいので、表示する時間幅を選べる ----
+const TRAIL_OPTS = [['軌跡: 直近5秒', '5'], ['軌跡: 直近10秒（既定）', '10'], ['軌跡: 直近30秒', '30'], ['軌跡: 全履歴', 'all'], ['軌跡なし（今の音だけ）', 'none']];
+let trailMode = '10';
+function trailPoints(mode, cap) {
+  if (mode === 'none') { return []; }
   const n = LOG.rec.length;
-  const stride = Math.max(1, Math.ceil(n / 500));
-  const pts = [];
-  for (let i = 0; i < n; i += stride) { if (LOG.rec[i].act && inRange(LOG.rec[i].t)) { pts.push(LOG.rec[i]); } }
+  const tFrom = (mode === 'all' || !n) ? -Infinity : LOG.rec[n - 1].t - Number(mode);   // 記録の最後（=現在）から数えた直近N秒
+  let i0 = 0;
+  while (i0 < n && LOG.rec[i0].t < tFrom) { i0++; }
+  const stride = Math.max(1, Math.ceil((n - i0) / cap)), pts = [];
+  for (let i = i0; i < n; i += stride) { const r = LOG.rec[i]; if (r.act && inRange(r.t)) { pts.push(r); } }
+  return pts;
+}
+
+function drawColorMapTrail(x, y, w, h, mode) {
+  mode = mode || trailMode;
+  const pts = trailPoints(mode, 500);
   if (pts.length < 2) { return; }
   const px = r => xOfFreq(r.cen, x, w);
   const yI = r => map(r.pi, 0, PHON_MAX, y + h, y, true);
@@ -1588,11 +1601,11 @@ function drawColorMapTrail(x, y, w, h) {
   }
   const a = pts[0], b = pts[pts.length - 1];
   noStroke(); fill(0); textSize(11); textAlign(LEFT, BOTTOM);
-  text('S', px(a) + 6, yI(a) - 4);
+  if (mode === 'all') { text('S', px(a) + 6, yI(a) - 4); }
   text('E', px(b) + 8, yI(b) - 4);
-  fill(255, 255, 255, 220); rect(x + 6, y + h - 22, 250, 18, 4);
+  fill(255, 255, 255, 220); rect(x + 6, y + h - 22, 300, 18, 4);
   fill(7,14,29); textSize(10); textAlign(LEFT, CENTER);
-  text('● 補正あり  ○ 補正なし(点線)  S=開始 E=現在 大きい点=新しい', x + 12, y + h - 13);
+  text('● 補正あり  ○ 補正なし(点線)  ' + (mode === 'all' ? 'S=開始 ' : '') + 'E=現在 大きい点=新しい', x + 12, y + h - 13);
   pop();
 }
 
@@ -1756,7 +1769,7 @@ function drawReportOverlay() {
   const pw = (width - m * (cols + 1)) / cols;
   let c = 0;
   drawSpectrumCompare(m + (pw + m) * c++, y0, pw, topH);
-  drawColorMap(m + (pw + m) * c++, y0, pw, topH);
+  drawColorMap(m + (pw + m) * c++, y0, pw, topH, 'all');      // 記録の確認画面は、範囲内の全履歴
   if (cols === 3) { drawNcPanel(m + (pw + m) * c, y0, pw, topH); }
   drawTimeCharts(m + 34, y1, width - m * 2 - 34, botH);
 }
@@ -2242,6 +2255,7 @@ function setPage(p) {
   document.querySelectorAll('#subnav button').forEach(b => { b.classList.toggle('active', b.dataset.page === p); });
   showEl('subnav', detail, 'flex');
   showEl('slot-class', p === 'class', 'flex');
+  showEl('slot-graph', p === 'graph', 'flex');
   showEl('slot-report', p === 'report', 'flex');
   showEl('panel-settings', p === 'settings', 'block');
   applyVisibility();
@@ -2506,6 +2520,17 @@ function drawSettingsPage() {
   drawHueLegend(x, y + 214, Math.min(w, 520), 26);
   const ch = constrain(height - (y + 290) - 40, 0, 260);
   if (ch >= 90) { drawFFTChart(x, y + 290, w, ch); }
+}
+
+// ---------- グラフページの選択部品（色の対応マップの軌跡） ----------
+function initGraphUI() {
+  UI_CTX = 'graph';
+  const lb = hDiv('色の対応マップの軌跡');
+  const s = hSelect();
+  for (const o of TRAIL_OPTS) { s.option(o[0], o[1]); }
+  s.selected(trailMode);
+  s.changed(() => { trailMode = s.value(); });
+  settingsCtl.trail = s;
 }
 
 // ---------- 分析ページの選択部品 ----------

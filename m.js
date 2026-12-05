@@ -968,18 +968,29 @@ function heatCanvas(w, h) {
   }
   return heat.cv;
 }
-function drawColorMap(g, W, H, trail) {
+// ---- 軌跡の表示モード: 点が多すぎて見えにくいので、表示する時間幅を選べる ----
+let trailMode = '10';
+function trailPoints(mode, cap) {
+  if (mode === 'none') { return []; }
+  const n = LOG.rec.length;
+  const tFrom = (mode === 'all' || !n) ? -Infinity : LOG.rec[n - 1].t - Number(mode);
+  let i0 = 0;
+  while (i0 < n && LOG.rec[i0].t < tFrom) { i0++; }
+  const stride = Math.max(1, Math.ceil((n - i0) / cap)), pts = [];
+  for (let i = i0; i < n; i += stride) { const r = LOG.rec[i]; if (r.act && inRange(r.t)) { pts.push(r); } }
+  return pts;
+}
+function drawColorMap(g, W, H, trail, mode) {
   const ml = 26, x = ml, y = 4, w = W - ml - 6, h = H - y - 14;
   g.drawImage(heatCanvas(Math.max(1, Math.floor(w)), Math.max(1, Math.floor(h))), x, y);
   g.strokeStyle = COL.bor; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
   for (const f of [20, 100, 1000, 10000]) { T(g, fmtHz(f), xOf(f, x, w), y + h + 11, { a: 'center', c: COL.lmut }); }
   for (let p = 0; p <= PHON_MAX; p += 30) { T(g, String(p), x - 4, mapc(p, 0, PHON_MAX, y + h, y), { a: 'right', b: 'middle', c: COL.lmut }); }
-  if (trail !== false) { drawTrail(g, x, y, w, h); }
+  if (trail !== false) { drawTrail(g, x, y, w, h, mode || trailMode); }
   if (liveActive()) { marker(g, xOf(S.centroid, x, w), mapc(S.loud * PHON_MAX, 0, PHON_MAX, y + h, y), S.rgb); }
 }
-function drawTrail(g, x, y, w, h) {
-  const n = LOG.rec.length, stride = Math.max(1, Math.ceil(n / 400)), pts = [];
-  for (let i = 0; i < n; i += stride) { if (LOG.rec[i].act && inRange(LOG.rec[i].t)) { pts.push(LOG.rec[i]); } }
+function drawTrail(g, x, y, w, h, mode) {
+  const pts = trailPoints(mode, 400);
   if (pts.length < 2) { return; }
   const px = r => xOf(r.cen, x, w), yI = r => mapc(r.pi, 0, PHON_MAX, y + h, y), yF = r => mapc(r.pf, 0, PHON_MAX, y + h, y);
   g.save();
@@ -994,9 +1005,9 @@ function drawTrail(g, x, y, w, h) {
     g.beginPath(); g.arc(px(r), yI(r), (d + 1) / 2, 0, 7); g.fillStyle = rgbCss(r.ci); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.stroke();
   });
   const a = pts[0], b = pts[pts.length - 1];
-  T(g, 'S', px(a) + 6, yI(a) - 4, { s: 11, c: '#000' }); T(g, 'E', px(b) + 8, yI(b) - 4, { s: 11, c: '#000' });
+  if (mode === 'all') { T(g, 'S', px(a) + 6, yI(a) - 4, { s: 11, c: '#000' }); } T(g, 'E', px(b) + 8, yI(b) - 4, { s: 11, c: '#000' });
   g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(x + 4, y + h - 18, Math.min(w - 8, 262), 15);
-  T(g, '● 補正あり  ○ 補正なし(点線)  S=開始 E=現在', x + 8, y + h - 7, { c: COL.fg });
+  T(g, '● 補正あり  ○ 補正なし(点線)  ' + (mode === 'all' ? 'S=開始 ' : '') + 'E=現在', x + 8, y + h - 7, { c: COL.fg });
   g.restore();
 }
 
@@ -1253,7 +1264,7 @@ function renderPage(charts) {
     $('ncCard').style.display = fp.orig && fp.specOrig ? '' : 'none';
     if (charts) {
       drawOn('cvAvg', drawAvgCompare);
-      drawOn('cvMapT', (g, w, h) => drawColorMap(g, w, h, true));
+      drawOn('cvMapT', (g, w, h) => drawColorMap(g, w, h, true, 'all'));
       if (fp.orig && fp.specOrig) { drawOn('cvNc', drawNcChart); }
       drawOn('cvTime', drawTimeCharts);
     }
@@ -1273,7 +1284,7 @@ function reportPng() {
   const put = (title, x, y, w, h, fn) => { T(g, title, x, y - 6, { s: 12, c: COL.mut }); g.save(); g.translate(x, y); fn(g, w, h); g.restore(); };
   let y = 96;
   put('平均スペクトル（灰=補正なし / 色=補正あり）', pad, y, half, 220, drawAvgCompare);
-  put('色の対応マップと軌跡', pad * 2 + half, y, half, 220, (gg, w, h) => drawColorMap(gg, w, h, true));
+  put('色の対応マップと軌跡', pad * 2 + half, y, half, 220, (gg, w, h) => drawColorMap(gg, w, h, true, 'all'));
   y += 250;
   if (hasNc) { put('ノイズ除去のしくみ（平均スペクトル[dBFS]）', pad, y, W - pad * 2, 220, drawNcChart); y += 250; }
   put('時間軸: 色の変化（上=補正あり / 下=補正なし）と 感じる大きさ[phon]', pad, y, W - pad * 2, 250, drawTimeCharts);
@@ -1365,6 +1376,7 @@ function init() {
   };
 
   $('mapSel').addEventListener('change', e => applyPreset(e.target.value));
+  $('trailSel').addEventListener('change', e => { trailMode = e.target.value; });
   $('clsMode').addEventListener('change', e => setMode(e.target.value));
   $('stMode').addEventListener('change', e => setMode(e.target.value));
   $('stPreset').addEventListener('change', e => applyPreset(e.target.value));

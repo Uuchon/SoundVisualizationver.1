@@ -1,4 +1,4 @@
-# WAVE LAB（音の可視化・分析）Ver1（卒論用 完成版）
+# リアルタイム可視化コンテンツVer1（卒論用 完成版）
 アップロードするファイル（リポジトリの直下に、すべて置く）:
   index.html / style.css / sketch.js / nr.js / score.js / m.html / m.css / m.js
 nr.js が、録音ファイルとマイクの両方のノイズ除去の計算本体です（PC版・スマホ版で共通）。

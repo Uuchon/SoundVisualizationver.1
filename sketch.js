@@ -1,25 +1,3 @@
-// noprotect
-// ============================================================
-// 音の色プロット（アプリ本体） - app.html から読み込まれます (p5 2.x + p5.sound)
-//   画面: 体験する / くわしく見る（グラフ・分析・記録） / 設定（数字キー 1〜5 でも切替）
-//   ボタンや設定は本物のHTML部品（app.html の枠の中）。p5のキャンバスは描画だけを担当します。
-//   追加機能: 音声ファイルの読み込み(ドラッグ&ドロップ可) → スペクトル減算でノイズ除去 →
-//             再生しながら FFT・等ラウドネス曲線・色(HSB)が動く。ノイズ除去 ON/OFF を再生中に切替可能。
-//
-// 音（マイク/テスト音）を「耳の感度（等ラウドネス曲線 ISO 226:2003）」で補正し、
-//   周波数(スペクトル重心) → 色相 (低=赤 〜 高=紫, 対数軸)
-//   感じる大きさ(phon)     → 明度
-//   スペクトルの広がり     → 彩度
-// として色(HSB)に対応づけて可視化します。
-//
-// 画面: メイン画面 = 元のシンプルUI
-//       「音と色のグラフ」(または G キー) = 研究用グラフ
-//         ① FFTスペクトル(対数周波数) + 耳の感度カーブ
-//         ② 等ラウドネス曲線 + 現在の音の位置
-//         ③ 周波数×phon → 色(HSB)のカラーマップ
-//         ④ H / S / B 3軸のグラデーションバー
-// ============================================================
-
 // ================= HTML部品（サイト用） =================
 // p5のDOM関数（createButtonなど）の代わりに、本物のHTML部品を作る。位置はCSSで決まる。
 let UI_CTX = 'sources';                      // 次に作る部品を入れる場所（app.html の slot-○○）
@@ -195,7 +173,7 @@ let frequencyMapper;
 let harmonicAnalyzer;
 
 let dominantFreq = 0;
-const DB_SPAN = 100;            // AnalyserNode: -100〜0 dBFS（以前は -30 で頭打ちになっていた）
+const DB_SPAN = 100;            // AnalyserNodeの取得範囲: -100〜0 dBFS
 let dominantAmplitude = 0;
 let perceivedLoudness = 0;      // 0〜1 (= phon / PHON_MAX)
 let circleRadius = 50;
@@ -289,7 +267,7 @@ let LOUD_ISO = true;
 try { if (new URLSearchParams(location.search).get('iso') === '0') { LOUD_ISO = false; } } catch (e) {}
 function getLoudnessPerceived(freq, amp) {
   if (!freq || !amp) return 0;
-  const dbfs = -100 + amp * DB_SPAN;      // AnalyserNode 既定の min/maxDecibels (-100〜-30)
+  const dbfs = -100 + amp * DB_SPAN;      //正規化バイト値を-100〜0 dBFSに変換
   const spl = dbfs + splOffset;
   if (!LOUD_ISO) { return constrain(spl / PHON_MAX, 0, 1); }   // 研究用: 補正なし（?iso=0）
   return constrain(phonFromSPL(freq, spl) / PHON_MAX, 0, 1);
@@ -311,9 +289,9 @@ function briFromPhon(phon) { return map(phon / PHON_MAX, 0.02, 1.0, 42, 100, tru
 // 平坦度 = 幾何平均 / 算術平均（dB表示, ≦0）。純音や倍音がはっきりした音は小さく(負に大きい)、
 // ホワイトノイズのような音は0に近い。Hzの「広がり」と違い、音の高さや倍音の数に左右されにくい。
 const FLAT_LO_HZ = 50, FLAT_HI_HZ = 10000;       // 評価する帯域
-const FLAT_TONAL_DB = -45;                         // この値以下 → 彩度100（純音的）
+const FLAT_TONAL_DB = -45;                         // 純音側の基準値の初期値（解析時に更新）
 const FLAT_NOISY_DB = -3;                          // この値以上 → 彩度20（ノイズ的）
-// 補正重心（比較用）: ピークから R dB 以内のビンだけで、標準と同じ重み(byte値)で重心を計算
+// 補正重心（比較用）: ピークからR dB以内のビンを対象とし、線形振幅を重みとして重心を計算
 // 線形振幅の重み: byte(0〜255)は dB を割り当てた値なので、重心・広がりは線形振幅 10^(dBFS/20) で重みづける
 // byte 0 は「下限(−100 dBFS)に張り付いて測れなかった」ビンなので、重みは 0 にする（デジタル音源の無音部で重心が高域に引っ張られるのを防ぐ）
 const LIN_AMP = Float64Array.from({ length: 256 }, (_, b) => (b === 0 ? 0 : Math.pow(10, (-100 + b / 255 * DB_SPAN) / 20)));
@@ -338,7 +316,7 @@ function computeCentroidRel(spec, nyq) {
   centRel = out;
 }
 const FLAT_RANGES = [40, 60, 80];                  // 研究用: 比較する補正幅[dB]（CSV には3つとも保存する）
-let FLAT_RANGE_DB = 60;                            // 彩度に使う補正幅（暫定の初期値）。URL に ?flatrange=60 で変更（研究用）
+let FLAT_RANGE_DB = 60;                            // 彩度算出に使用する標準補正幅[dB]。URL に ?flatrange=60 で変更（研究用）
 try { const q = Number(new URLSearchParams(location.search).get('flatrange')); if (FLAT_RANGES.includes(q)) { FLAT_RANGE_DB = q; } } catch (e) {}
 let flatTonalRef = FLAT_TONAL_DB;                  // 彩度100にする平坦度（暫定: 補正幅と帯域ビン数から理論値。混合音実験後に確定）
 let flatSet = { std: 0, c40: 0, c60: 0, c80: 0 };  // 直近フレームの平坦度（標準 / 補正40・60・80 dB）
@@ -359,7 +337,7 @@ function computeFlatnessDb(spec, nyq) {
     return sd / n - 10 * Math.log10(sl / n);
   };
   flatSet = { std: calc(null), c40: calc(40), c60: calc(60), c80: calc(80) };   // 規格化なし（生の dB）
-  flatTonalRef = -Math.max(6, FLAT_RANGE_DB - 10 * Math.log10(n));            // 暫定: 純音のときの理論値（彩度の下端）
+  flatTonalRef = -Math.max(6, FLAT_RANGE_DB - 10 * Math.log10(n));            //  理想的な純音スペクトルを想定した基準値の近似）
   return flatSet['c' + FLAT_RANGE_DB];
 }
 function satFromFlatness(db) { return map(db, flatTonalRef, FLAT_NOISY_DB, 100, 20, true); }
